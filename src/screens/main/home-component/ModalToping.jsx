@@ -15,6 +15,7 @@ import {colors, GLOBAL_KEYS} from '../../../constants';
 import {AppAsyncStorage, TextFormatter} from '../../../utils';
 import {Row, Column, TitleText, OverlayStatusBar} from '../../../components';
 import {Icon} from 'react-native-paper';
+import {cartManager} from '../../../utils/cartManager';
 
 const {width} = Dimensions.get('window').width;
 
@@ -36,11 +37,15 @@ const ModalToping = ({
   useEffect(() => {
     const loadMerchant = async () => {
       try {
-        const merchantData = await AppAsyncStorage.readData('merchant');
+        const merchantData = await AppAsyncStorage.readData(
+          AppAsyncStorage.STORAGE_KEYS.storeId,
+        );
         if (merchantData) {
           setMerchant(merchantData);
         }
-      } catch (error) {}
+      } catch (error) {
+        console.log('error', error);
+      }
     };
 
     loadMerchant();
@@ -52,136 +57,52 @@ const ModalToping = ({
       setSelectedSize(selectedProduct.variant[0]);
     }
   }, [selectedProduct]);
-  //chọn topping
-  const toggleTopping = topping => {
-    // if (selectedToppings.length === 3) return;
-    setSelectedToppings(prev =>
-      prev.some(t => t._id === topping._id)
-        ? prev.filter(t => t._id !== topping._id)
-        : [...prev, topping],
+
+  // cập nhập số lượng product
+  const updateProductQuantity = number => {
+    cartManager().changeProductQuantity(
+      selectedProduct,
+      number,
+      setSelectedProduct,
     );
   };
 
-  // them san pham vao gio hang
-  const confirmAddToCart = () => {
-    const newItem = addItemOrder();
-    if (!newItem) return;
-
-    createOrder();
-
-    // Reset lại dữ liệu sau khi thêm vào giỏ hàng
-    setTimeout(() => {
-      setSelectedToppings([]);
-      setSelectedSize(null);
-      setSelectedProduct(null);
-      setOpenMenu(false);
-    }, 300);
+  // cập nhập số lượng topping
+  const updateToppingQuantity = (item, number) => {
+    cartManager().changeToppingQuantity(item, number, setSelectedToppings);
   };
 
-  // Hàm tạo orderItem
-  const addItemOrder = () => {
-    // Tính tổng giá topping (nếu không có topping thì mặc định là 0)
-    const totalToppingPrice = (selectedToppings || []).reduce(
-      (total, topping) => total + (topping.extraPrice || 0),
-      0,
-    );
+  // thêm sản phẩm vào giỏ hàng
 
-    // Tổng giá sản phẩm = giá sản phẩm gốc + tổng giá topping
-    const totalProductPrice = selectedSize.sellingPrice + totalToppingPrice;
+  const cartOrder = cartManager();
 
-    return {
-      _id: Date.now().toString(),
-      variant: selectedSize._id,
-      quantity: 1,
-      price: selectedSize.sellingPrice,
-      toppingItems: (selectedToppings || []).map(item => ({
-        topping: item?._id,
-        quantity: 1,
-        price: item.extraPrice,
-      })),
-      product: selectedProduct,
-      size: selectedSize,
-      topping: selectedToppings || [],
-      totalToppingPrice,
-      totalProductPrice,
-      totalPrice: totalProductPrice,
-    };
+  const addToCart = () => {
+    if (merchant) {
+      cartOrder.confirmAddToCart(
+        selectedProduct,
+        selectedSize,
+        selectedToppings,
+        setSelectedProduct,
+        setSelectedToppings,
+        setSelectedSize,
+        setOpenMenu,
+        setCart,
+        merchant,
+        cart,
+      );
+    }
   };
 
-  // Hàm tạo giỏ hàng
-  const createOrder = () => {
-    setCart(prevCart => {
-      const newItem = addItemOrder();
-      if (!newItem) return prevCart;
+  // useEffect(() => {
+  //   console.log('cart', JSON.stringify(cart, null, 2));
+  // }, [cart]);
 
-      // Nếu giỏ hàng trống, tạo mới giỏ hàng với orderItems chứa newItem
-      if (
-        !prevCart ||
-        !prevCart.orderItems ||
-        prevCart.orderItems.length === 0
-      ) {
-        return {
-          _id: Date.now().toString(),
-          deliveryMethod: 'pickup',
-          fulfillmentDateTime: new Date().toISOString(),
-          note: null,
-          totalPrice: newItem.totalPrice,
-          paymentMethod: 'cod',
-          shippingAddress: null,
-          store: merchant?.workingStore,
-          owner: null,
-          voucher: null,
-          orderItems: [newItem],
-          consigneeName: null,
-          consigneePhone: null,
-        };
-      } else {
-        // Kiểm tra xem orderItem mới đã tồn tại trong giỏ hàng chưa (so sánh dựa vào variant và toppingItems)
-        const existingItemIndex = prevCart.orderItems.findIndex(
-          item =>
-            item.variant === newItem.variant &&
-            JSON.stringify(item.toppingItems) ===
-              JSON.stringify(newItem.toppingItems),
-        );
-
-        if (existingItemIndex !== -1) {
-          // Nếu đã tồn tại, tăng số lượng và cập nhật lại totalPrice của orderItem đó
-          const updatedOrderItems = [...prevCart.orderItems];
-          const currentItem = updatedOrderItems[existingItemIndex];
-          const newQuantity = currentItem.quantity + 1;
-          updatedOrderItems[existingItemIndex] = {
-            ...currentItem,
-            quantity: newQuantity,
-            totalPrice: newQuantity * currentItem.totalProductPrice,
-          };
-
-          const updatedTotalPrice = updatedOrderItems.reduce(
-            (total, item) => total + item.totalPrice,
-            0,
-          );
-
-          return {
-            ...prevCart,
-            orderItems: updatedOrderItems,
-            totalPrice: updatedTotalPrice,
-          };
-        } else {
-          // Nếu orderItem chưa tồn tại, thêm vào mảng orderItems và cập nhật tổng giá giỏ hàng
-          const updatedTotalPrice =
-            prevCart.orderItems.reduce(
-              (total, item) => total + item.totalPrice,
-              0,
-            ) + newItem.totalPrice;
-
-          return {
-            ...prevCart,
-            orderItems: [...prevCart.orderItems, newItem],
-            totalPrice: updatedTotalPrice,
-          };
-        }
-      }
-    });
-  };
+  // useEffect(() => {
+  //   console.log('selectedProduct', JSON.stringify(selectedProduct, null, 2));
+  // }, [selectedProduct]);
+  // useEffect(() => {
+  //   console.log('selectedSize', JSON.stringify(selectedSize, null, 2));
+  // }, [selectedSize]);
 
   return (
     <Modal visible={openMenu} transparent animationType="slide">
@@ -197,10 +118,32 @@ const ModalToping = ({
                   style={{width: 100, height: 100, borderRadius: 80}}
                   source={{uri: selectedProduct?.image}}
                 />
-                <TitleText
-                  text={selectedProduct?.name}
-                  style={{color: colors.black2}}
-                />
+                <Column
+                  style={{justifyContent: 'center', alignItems: 'center'}}>
+                  <TitleText
+                    text={selectedProduct?.name}
+                    style={{color: colors.black2}}
+                  />
+                  <Row>
+                    <Pressable
+                      style={styles.button}
+                      onPress={() => {
+                        updateProductQuantity(-1);
+                      }}>
+                      <Icon source={'minus'} size={24} color={colors.white} />
+                    </Pressable>
+                    <Text style={styles.textQuantity}>
+                      {selectedProduct?.quantity}
+                    </Text>
+                    <Pressable
+                      style={styles.button}
+                      onPress={() => {
+                        updateProductQuantity(1);
+                      }}>
+                      <Icon source={'plus'} size={24} color={colors.white} />
+                    </Pressable>
+                  </Row>
+                </Column>
               </Row>
 
               <TouchableOpacity
@@ -212,7 +155,7 @@ const ModalToping = ({
                 onPress={() => {
                   setSelectedToppings([]);
                   setSelectedSize(null);
-                  setSelectedProduct(null);
+                  setSelectedProduct({quantity: 1});
                   setOpenMenu(false);
                 }}>
                 <Icon source="close" color={colors.primary} size={24} />
@@ -248,7 +191,8 @@ const ModalToping = ({
                             selectedSize?._id === item?._id &&
                               styles.selectedSizeText,
                           ]}>
-                          {item?.size} - {item?.sellingPrice} VNĐ
+                          {item?.size} -{' '}
+                          {TextFormatter.formatCurrency(item?.sellingPrice)}
                         </Text>
                       </TouchableOpacity>
                     ))}
@@ -273,6 +217,13 @@ const ModalToping = ({
                       const isSelected = selectedToppings.some(
                         t => t?._id === item?._id,
                       );
+                      const selectedTopping = selectedToppings.find(
+                        t => t?._id === item?._id,
+                      );
+                      const quantity = selectedTopping
+                        ? selectedTopping.quantity
+                        : 0;
+
                       return (
                         <TouchableOpacity
                           key={item?._id}
@@ -280,13 +231,49 @@ const ModalToping = ({
                             styles.toppingOption,
                             isSelected && styles.selectedTopping,
                           ]}
-                          onPress={() => toggleTopping(item)}>
+                          onPress={() => {
+                            cartManager().toggleTopping(
+                              item,
+                              setSelectedToppings,
+                            );
+                          }}>
+                          {isSelected && (
+                            <Row style={{position: 'absolute', start: 20}}>
+                              <Pressable
+                                style={styles.button}
+                                onPress={() => {
+                                  updateToppingQuantity(item, -1);
+                                }}>
+                                <Icon
+                                  source={'minus'}
+                                  size={24}
+                                  color={colors.white}
+                                />
+                              </Pressable>
+                              <Text style={styles.textQuantity}>
+                                {quantity}
+                              </Text>
+                              <Pressable
+                                style={styles.button}
+                                onPress={() => {
+                                  updateToppingQuantity(item, 1);
+                                }}>
+                                <Icon
+                                  source={'plus'}
+                                  size={24}
+                                  color={colors.white}
+                                />
+                              </Pressable>
+                            </Row>
+                          )}
+
                           <Text
                             style={[
                               styles.sizeText,
                               isSelected && styles.selectedToppingText,
                             ]}>
-                            {item?.name} (+ {item?.extraPrice})
+                            {item?.name} (+
+                            {TextFormatter.formatCurrency(item?.extraPrice)})
                           </Text>
                         </TouchableOpacity>
                       );
@@ -316,7 +303,9 @@ const ModalToping = ({
                   styles.confirmButton,
                   {backgroundColor: colors.primary},
                 ]}
-                onPress={confirmAddToCart}>
+                onPress={() => {
+                  addToCart();
+                }}>
                 <Text style={styles.confirmButtonText}>Xác nhận</Text>
               </TouchableOpacity>
             </Row>
@@ -371,12 +360,15 @@ const styles = StyleSheet.create({
     color: colors.black2,
   },
   toppingOption: {
+    flexDirection: 'row',
     paddingVertical: GLOBAL_KEYS.PADDING_DEFAULT,
     borderRadius: GLOBAL_KEYS.BORDER_RADIUS_DEFAULT,
     backgroundColor: colors.white,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#EBEBEB',
+    gap: 16,
   },
   selectedTopping: {
     fontWeight: 'bold',
@@ -400,6 +392,16 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: 'bold',
     fontSize: GLOBAL_KEYS.TEXT_SIZE_DEFAULT,
+  },
+  button: {
+    borderRadius: 24,
+    backgroundColor: colors.primary,
+  },
+  textQuantity: {
+    fontSize: GLOBAL_KEYS.TEXT_SIZE_TITLE,
+    width: 30,
+    textAlign: 'center',
+    textAlignVertical: 'center',
   },
 });
 export default React.memo(ModalToping);
